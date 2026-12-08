@@ -852,13 +852,7 @@ document.addEventListener('click',e=>{
  if(a==='assign-range'){assignRangeForm(k);return}
  if(a==='undo-range'){undoRangeForm();return}
  if(a==='register-details'){showRegisterDetails();return}
- if(a==='retry-register'){if(!storageLoadFailed&&data.simpleShedV2&&data.simpleShedRows!==SR){
- const next=structuredClone(data);const oldRows=next.simpleShedRows??30;
- for(const z of next.zones)if(mapFor(z)==='shed'&&Array.isArray(z.shape))z.shape=z.shape.map(([x,y])=>[x,y*oldRows/SR]);
- next.simpleShedRows=SR;
- try{localStorage.setItem(key,JSON.stringify(next));data=next;render()}catch{say('Could not save expanded shed grid. Existing records are unchanged.');}
-}
-if(!storageLoadFailed)loadRegister2026();return}
+ if(a==='retry-register'){if(!storageLoadFailed)loadRegister2026();return}
  if(a==='recover-farm'){recoverFarmForm();return}
  if(a==='farm-recovery-details'){showFarmRecovery();return}
  if(a==='add-group-calf'){calfForm(undefined,k);return}
@@ -1170,6 +1164,12 @@ recoverMissingFarm();
 if(!storageLoadFailed&&!data.simpleShedV2){
  const next=structuredClone(data);resetShedLayout(next);delete next.shedHeightScale;next.simpleShedV2=true;
  try{localStorage.setItem(key,JSON.stringify(next));data=next;mapPage=farmHome();render()}catch{say('Could not save the new shed layout. Existing records are unchanged.');}
+}
+if(!storageLoadFailed&&data.simpleShedV2&&data.simpleShedRows!==SR){
+ const next=structuredClone(data);const oldRows=next.simpleShedRows??30;
+ for(const z of next.zones)if(mapFor(z)==='shed'&&Array.isArray(z.shape))z.shape=z.shape.map(([x,y])=>[x,y*oldRows/SR]);
+ next.simpleShedRows=SR;
+ try{localStorage.setItem(key,JSON.stringify(next));data=next;render()}catch{say('Could not save expanded shed grid. Existing records are unchanged.');}
 }
 if(!storageLoadFailed)loadRegister2026();
 
