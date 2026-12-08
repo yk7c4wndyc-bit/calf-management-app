@@ -67,7 +67,7 @@ function vaccinationStatus(g){
  return vaccinationDue(g)?'Vaccination due':'Vaccination scheduled';
 }
 let simpleStart=null,simpleDraw=false;
-const SC=48,SR=30;
+const SC=48,SR=78;
 let simpleDrag=null,simpleIgnoreClick=false;
 function simpleFree(box,skip){const [a,b,r,d]=box;return a>=0&&b>=0&&r<=SC&&d<=SR&&!data.zones.some(p=>p.id!==skip&&mapFor(p)==='shed'&&p.shape&&(()=>{const [l,t,x,y]=simpleBox(p);return a<x&&r>l&&b<y&&d>t})());}
 function simpleDuplicate(z){const [x,y,r,b]=simpleBox(z),w=r-x,h=b-y;let pos=null;for(let j=0;j<=SR-h;j++)for(let i=0;i<=SC-w;i++)if(simpleFree([i,j,i+w,j+h])&&(!pos||Math.abs(i-x)+Math.abs(j-y)<Math.abs(pos[0]-x)+Math.abs(pos[1]-y)))pos=[i,j];if(!pos){say('No room for another pen.');return;}const n=Array.from({length:data.zones.length+1},(_,i)=>i+1).find(n=>!data.zones.some(p=>p.name.toLowerCase()===('Pen '+n).toLowerCase()));commit(d=>d.zones.push({id:id(),kind:'Pen',name:'Pen '+n,shape:simpleShape(...pos,w,h)}),'Copy created. Drag it into position.');}
@@ -88,9 +88,11 @@ function simplePenForm(z,box){
 }
 function renderSimpleShed(view){
  const zones=data.zones.filter(z=>mapFor(z)==='shed'), pens=zones.filter(z=>z.shape);
+ const oldScroll=$('simple-shed-scroll')?.scrollTop??0;
  view.innerHTML='<h2>Shed pens</h2><div class="actions map-tabs">'+mapTabs([[farmHome(),'Paddocks & yards'],['shed','Shed pens']],'shed')+'</div><div class="actions">'+button(editing?'Done editing':'Edit layout','simple-edit','',true)+(editing?button(simpleDraw?'Cancel drawing':'Add pen','simple-draw'):button('Add group','group'))+'</div><p class="hint">'+(editing?(simpleDraw?(simpleStart?'Tap the opposite corner.':'Tap the first corner of the new pen.'):'Drag pens to snap them into place. Tap to edit, or use Duplicate below.'):'Tap or hold a pen to manage calves.')+'</p>'+
- (editing?'<div style="overflow:auto;max-height:70vh"><div id="board" class="board shed-grid" data-map="shed" style="--aspect:1.6;--grid-width:2.0833333%;--grid-height:3.3333333%;min-width:0;touch-action:auto"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none">'+pens.map(z=>'<polygon style="touch-action:none;cursor:grab" data-zone="'+esc(z.id)+'" points="'+pointsAttr(z.shape)+'"/>').join('')+(simpleStart?'<circle cx="'+(simpleStart[0]*1000/SC)+'" cy="'+(simpleStart[1]*1000/SR)+'" r="9" fill="#24553b"/>':'')+'</svg>'+pens.map(z=>'<div class="label" style="'+position(labelPoint(z.shape))+'">'+esc(z.name)+'</div>').join('')+'</div></div>':drawBoard(zones,null,1.6))+
+ (editing?'<div id="simple-shed-scroll" style="overflow:auto;max-height:70vh;overscroll-behavior:contain"><div id="board" class="board shed-grid" data-map="shed" style="--aspect:'+(SC/SR)+';--grid-width:2.0833333%;--grid-height:'+(100/SR)+';min-width:0;touch-action:auto"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none">'+pens.map(z=>'<polygon style="touch-action:none;cursor:grab" data-zone="'+esc(z.id)+'" points="'+pointsAttr(z.shape)+'"/>').join('')+(simpleStart?'<circle cx="'+(simpleStart[0]*1000/SC)+'" cy="'+(simpleStart[1]*1000/SR)+'" r="9" fill="#24553b"/>':'')+'</svg>'+pens.map(z=>'<div class="label" style="'+position(labelPoint(z.shape))+'">'+esc(z.name)+'</div>').join('')+'</div></div>':'<div id="simple-shed-scroll" style="overflow:auto;max-height:70vh;overscroll-behavior:contain">'+drawBoard(zones,null,SC/SR)+'</div>')+
  (editing?pens.map(z=>'<div class="card row"><strong>'+esc(z.name)+'</strong><div>'+button('Edit','simple-pen',z.id)+button('Duplicate','simple-duplicate',z.id)+button('Delete','simple-delete',z.id)+'</div></div>').join(''):'');
+ const scroll=$('simple-shed-scroll');if(scroll)scroll.scrollTop=oldScroll;
 }
 document.addEventListener('click',e=>{
  if(tab!=='Map'||mapPage!=='shed')return;
@@ -351,8 +353,8 @@ function drawBoard(zones,image,aspect=image?.ratio??1.6){
  const [x,y,width,height]=focused?shedFrame([shell??[],...visible.map(z=>z.shape)],aspect):[0,0,1000,1000];
  const frameAspect=aspect*width/height;
  const framePoint=([px,py])=>[(px-x)*1000/width,(py-y)*1000/height];
- const [columns,baseRows]=shedGridSizes[shedGridSize];
- const rows=baseRows*heightScale;
+ const [columns,baseRows]=shed&&data.simpleShedV2?[SC,SR]:shedGridSizes[shedGridSize];
+ const rows=shed&&data.simpleShedV2?SR:baseRows*heightScale;
  const gridControl=shed&&editing?'<div class="actions">'+field('Grid spacing', '<select id="shed-grid-size">'+Object.keys(shedGridSizes).map(size=>option(size,size,shedGridSize)).join('')+'</select>')+(!draft&&heightScale===1?button('Extend grid down','extend-shed-grid'):'')+'</div>':'';
  const imageStyle=focused?' style="left:'+(-100*x/width)+'%;top:'+(-100*y/height)+'%;width:'+(100000/width)+'%;height:'+(100000/height)+'%"':'';
  const toolbar=clusterMoveIds.length&&!active?'<p class="hint"><strong>Move cluster:</strong> drag any highlighted pen to move the whole selected cluster. The spacing, shapes and calf records are preserved.</p>':penMoveId&&!active?'<p class="hint"><strong>Move pen:</strong> touch and drag the highlighted pen outline to its correct position. Its shape and calves will stay unchanged. Tap Cancel moving pen to stop.</p>':active?'<p class="hint"><strong>'+esc(active.name)+'</strong> · '+(draft.vertex==null?'Tap the map to add corners, or tap a corner to move or remove it.':'Tap the new position for corner '+(draft.vertex+1)+'.')+'</p><div class="actions">'+button('Save outline','save-outline','',true)+button('Undo last corner','undo-point')+(draft.vertex==null?'':button('Remove selected corner','remove-point'))+button('Redraw','redraw')+button('Cancel','cancel-outline')+'</div>':'';
@@ -850,7 +852,13 @@ document.addEventListener('click',e=>{
  if(a==='assign-range'){assignRangeForm(k);return}
  if(a==='undo-range'){undoRangeForm();return}
  if(a==='register-details'){showRegisterDetails();return}
- if(a==='retry-register'){if(!storageLoadFailed)loadRegister2026();return}
+ if(a==='retry-register'){if(!storageLoadFailed&&data.simpleShedV2&&data.simpleShedRows!==SR){
+ const next=structuredClone(data);const oldRows=next.simpleShedRows??30;
+ for(const z of next.zones)if(mapFor(z)==='shed'&&Array.isArray(z.shape))z.shape=z.shape.map(([x,y])=>[x,y*oldRows/SR]);
+ next.simpleShedRows=SR;
+ try{localStorage.setItem(key,JSON.stringify(next));data=next;render()}catch{say('Could not save expanded shed grid. Existing records are unchanged.');}
+}
+if(!storageLoadFailed)loadRegister2026();return}
  if(a==='recover-farm'){recoverFarmForm();return}
  if(a==='farm-recovery-details'){showFarmRecovery();return}
  if(a==='add-group-calf'){calfForm(undefined,k);return}
