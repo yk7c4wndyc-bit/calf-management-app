@@ -66,9 +66,47 @@ function vaccinationStatus(g){
  if(!g.vaccinationDue&&window&&today()>window[1])return 'Vaccination window passed';
  return vaccinationDue(g)?'Vaccination due':'Vaccination scheduled';
 }
+let simpleStart=null,simpleDraw=false;
+function simpleBox(z){const xs=z.shape.map(p=>p[0]),ys=z.shape.map(p=>p[1]);return [Math.round(Math.min(...xs)*24/1000),Math.round(Math.min(...ys)*15/1000),Math.round(Math.max(...xs)*24/1000),Math.round(Math.max(...ys)*15/1000)]}
+function simpleShape(x,y,w,h){return [[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([a,b])=>[a*1000/24,b*1000/15])}
+function simplePenForm(z,box){
+ const [x,y,right,bottom]=box;
+ const number=Array.from({length:data.zones.length+1},(_,i)=>i+1).find(n=>!data.zones.some(p=>p.name==='Pen '+n));
+ const num=(name,v,min,max)=>field(name,input(name,v,'type="number" required step="1" min="'+min+'" max="'+max+'"'));
+ show(z?'Edit pen':'New pen',field('Name',input('name',z?.name??('Pen '+number),'required maxlength="60"'))+num('x',x,0,23)+num('y',y,0,14)+num('width',right-x,1,24)+num('height',bottom-y,1,15),v=>{
+ const a=Number(v.x),b=Number(v.y),w=Number(v.width),h=Number(v.height),name=v.name.trim();
+ if(!name||![a,b,w,h].every(Number.isInteger)||a<0||b<0||w<1||h<1||a+w>24||b+h>15)return error('Keep the pen inside the grid.');
+ if(data.zones.some(p=>p.id!==z?.id&&p.kind==='Pen'&&p.name.toLowerCase()===name.toLowerCase()))return error('Choose a unique pen name.');
+ if(data.zones.some(p=>p.id!==z?.id&&mapFor(p)==='shed'&&p.shape&&(()=>{const [l,t,r,d]=simpleBox(p);return a<r&&a+w>l&&b<d&&b+h>t})()))return error('Pens cannot overlap.');
+ return commit(d=>{const shape=simpleShape(a,b,w,h);if(z)Object.assign(by(d.zones,z.id),{name,shape});else d.zones.push({id:id(),kind:'Pen',name,shape})},'Pen saved.');
+ });
+}
+function renderSimpleShed(view){
+ const zones=data.zones.filter(z=>mapFor(z)==='shed'), pens=zones.filter(z=>z.shape);
+ view.innerHTML='<h2>Shed pens</h2><div class="actions map-tabs">'+mapTabs([[farmHome(),'Paddocks & yards'],['shed','Shed pens']],'shed')+'</div><div class="actions">'+button(editing?'Done editing':'Edit layout','simple-edit','',true)+(editing?button(simpleDraw?'Cancel drawing':'Add pen','simple-draw'):button('Add group','group'))+'</div><p class="hint">'+(editing?(simpleDraw?(simpleStart?'Tap the opposite corner.':'Tap the first corner of the new pen.'):'Add a pen, or tap an existing pen to edit its name, position or size.'):'Tap or hold a pen to manage calves.')+'</p>'+
+ (editing?'<div id="board" class="board shed-grid" data-map="shed" style="--aspect:1.6;--grid-width:4.1666667%;--grid-height:6.6666667%"><svg viewBox="0 0 1000 1000" preserveAspectRatio="none">'+pens.map(z=>'<polygon data-zone="'+esc(z.id)+'" points="'+pointsAttr(z.shape)+'"/>').join('')+(simpleStart?'<circle cx="'+(simpleStart[0]*1000/24)+'" cy="'+(simpleStart[1]*1000/15)+'" r="9" fill="#24553b"/>':'')+'</svg>'+pens.map(z=>'<div class="label" style="'+position(labelPoint(z.shape))+'">'+esc(z.name)+'</div>').join('')+'</div>':drawBoard(zones,null,1.6))+
+ (editing?pens.map(z=>'<div class="card row"><strong>'+esc(z.name)+'</strong><div>'+button('Edit','simple-pen',z.id)+button('Delete','simple-delete',z.id)+'</div></div>').join(''):'');
+}
+document.addEventListener('click',e=>{
+ if(tab!=='Map'||mapPage!=='shed')return;
+ const b=e.target.closest('[data-action]'),a=b?.dataset.action,k=b?.dataset.id;
+ if(a==='simple-edit'){editing=!editing;simpleStart=null;simpleDraw=false;render()}
+ else if(a==='simple-draw'){simpleDraw=!simpleDraw;simpleStart=null;render()}
+ else if(a==='simple-pen'){const z=by(data.zones,k);if(z?.shape)simplePenForm(z,simpleBox(z))}
+ else if(a==='simple-delete'){const z=by(data.zones,k);if(z)show('Delete '+z.name+'?','<p>Calves in this pen will become ungrouped.</p>',()=>commit(d=>{const groups=new Set(d.groups.filter(g=>g.zone===k).map(g=>g.id));for(const c of d.calves)if(groups.has(c.group))c.group='';d.groups=d.groups.filter(g=>!groups.has(g.id));d.zones=d.zones.filter(p=>p.id!==k);if(d.layout)delete d.layout[k];delete d.lastCalfRangeAssignment},'Pen deleted.'),'Delete pen')}
+ else if(!b&&editing&&e.target.closest('#board')){
+ const board=$('board'),rect=board.getBoundingClientRect();
+ const p=[Math.max(0,Math.min(24,Math.round((e.clientX-rect.left)*24/rect.width))),Math.max(0,Math.min(15,Math.round((e.clientY-rect.top)*15/rect.height)))];
+ if(simpleDraw){if(!simpleStart){simpleStart=p;render()}else{const [x,y]=simpleStart;simpleStart=null;simpleDraw=false;render();if(x!==p[0]&&y!==p[1])simplePenForm(null,[Math.min(x,p[0]),Math.min(y,p[1]),Math.max(x,p[0]),Math.max(y,p[1])]);else say('Choose two corners with a nonzero width and height.');}}
+ else{const z=by(data.zones,e.target.closest('[data-zone]')?.dataset.zone);if(z?.shape)simplePenForm(z,simpleBox(z))}
+ }else if(!b&&!editing&&!penHoldTriggered){const z=by(data.zones,e.target.closest('#board [data-zone]')?.dataset.zone);if(z?.kind==='Pen')penCalfPicker(z.id);else return;}
+ else return;
+ e.preventDefault();e.stopImmediatePropagation();
+},true);
 function render(){
  $('nav').innerHTML=['Map','Calves','Follow-ups','Records'].map(name=>'<button data-action="tab" data-id="'+name+'" aria-pressed="'+(name===tab)+'">'+name+'</button>').join('');
  const view=$('view');
+ if(tab==='Map'&&mapPage==='shed'){renderSimpleShed(view);return;}
  if(tab==='Map'){
   const count=data.calves.flatMap(outstanding).filter(due).length+data.groups.filter(vaccinationDue).length;
   const home=farmHome();
@@ -298,7 +336,7 @@ function drawBoard(zones,image,aspect=image?.ratio??1.6){
  const rawShell=baseShed?.map(movePoint)??(shed&&active?.id!==footprint.id?footprint.shape:null);
  const shell=overview?layoutShape('shed',rawShell):rawShell;
  const visible=zones.filter(z=>z.shape&&z.id!==active?.id).map(z=>overview?{...z,shape:layoutShape(z.id,z.shape)}:z);
- const focused=shed&&!editing&&!draft&&Boolean(shell||visible.length);
+ const focused=shed&&!data.simpleShedV2&&!editing&&!draft&&Boolean(shell||visible.length);
  const [x,y,width,height]=focused?shedFrame([shell??[],...visible.map(z=>z.shape)],aspect):[0,0,1000,1000];
  const frameAspect=aspect*width/height;
  const framePoint=([px,py])=>[(px-x)*1000/width,(py-y)*1000/height];
@@ -310,7 +348,7 @@ function drawBoard(zones,image,aspect=image?.ratio??1.6){
  const calfPaddock=shed&&!editing&&!draft?data.zones.find(z=>z.kind==='Paddock'&&z.name.trim().toLowerCase()==='calf paddock'):null;
  const paddockDrop=calfPaddock?'<div class="shed-north-area"><div class="north-caption">NORTH · OUTSIDE SHED</div><section class="calf-paddock-drop zone" data-zone="'+esc(calfPaddock.id)+'" data-kind="Paddock" aria-label="Calf Paddock · drop group here"><strong>Calf Paddock</strong><small>Drop groups here</small>'+groupButtons(calfPaddock)+'</section></div>':'';
  const deadBucket=shed&&!editing&&!draft?'<div class="dead-bucket-row"><section class="dead-bucket" id="dead-calf-bucket" aria-label="Deceased calf bucket"><span aria-hidden="true">🪣</span><strong>Dead calves</strong><small>Drop individual calf here</small></section></div>':'';
-  return toolbar+gridControl+paddockDrop+deadBucket+'<div class="board'+(active?' drawing':'')+(focused?' focused-shed':'')+(shed&&(editing||!visible.length)?' shed-grid':'')+'" id="board" data-map="'+mapPage+'" style="--aspect:'+frameAspect+';--grid-width:'+(100/columns)+'%;--grid-height:'+(100/rows)+'%">'+(image?'<img alt="" src="'+esc(image.src)+'"'+imageStyle+'>':'')+
+  return toolbar+gridControl+paddockDrop+deadBucket+'<div class="board'+(active?' drawing':'')+(focused?' focused-shed':'')+(shed&&(data.simpleShedV2||editing||!visible.length)?' shed-grid':'')+'" id="board" data-map="'+mapPage+'" style="--aspect:'+frameAspect+';--grid-width:'+(100/columns)+'%;--grid-height:'+(100/rows)+'%">'+(image?'<img alt="" src="'+esc(image.src)+'"'+imageStyle+'>':'')+
  '<svg viewBox="'+[x,y,width,height].join(' ')+'" preserveAspectRatio="none" aria-hidden="true">'+(shell?'<polygon class="shed-footprint"'+(overview?' id="overview-shed"':'')+' points="'+pointsAttr(shell)+'"/>':'')+visible.map(z=>'<polygon data-zone="'+esc(z.id)+'"'+(penMoveId===z.id||clusterMoveIds.includes(z.id)?' class="move-pen-target"':z.strawStorage?' class="straw-zone"':'')+' points="'+pointsAttr(z.shape)+'"/>').join('')+
  (active?'<'+(draft.points.length>=3?'polygon':'polyline')+' class="draft'+(active.id===footprint.id?' shed-outline-draft':'')+'" points="'+pointsAttr(draft.points)+'"/>':'')+'</svg>'+
  (overview?'<div class="label shed-link" style="'+position(labelPoint(shell))+'">'+(editing?'<button type="button" data-layout-move="shed">Move shed</button>':button('Shed','map-page','shed'))+'</div>':'')+
@@ -755,7 +793,7 @@ document.addEventListener('click',e=>{
   if(!commit(d=>{d.shedPosition=offset},'Shed position saved.'))shedPlacement=offset;
   return;
  }
- if(a==='map-page'){cancelPenHold();penMoveId=null;penMoveDrag=null;draft=null;shedPlacement=null;mapPage=k;render();return}
+ if(a==='map-page'){if(mapPage==='shed'||k==='shed'){editing=false;simpleStart=null;simpleDraw=false;}cancelPenHold();penMoveId=null;penMoveDrag=null;draft=null;shedPlacement=null;mapPage=k;render();return}
  if(a==='outline'){draft={id:k,points:structuredClone((k==='shed-footprint'?data.shedOutline:by(data.zones,k).shape)??[]),vertex:null};render();$('board').scrollIntoView({block:'nearest'});return}
  if(a==='vertex'){draft.vertex=draft.vertex===Number(k)?null:Number(k);render();return}
  if(a==='remove-point'){draft.points.splice(draft.vertex,1);draft.vertex=null;render();return}
@@ -1110,6 +1148,10 @@ document.addEventListener('pointercancel',finishLayout,true);
 
 render();
 recoverMissingFarm();
+if(!storageLoadFailed&&!data.simpleShedV2){
+ const next=structuredClone(data);resetShedLayout(next);delete next.shedHeightScale;next.simpleShedV2=true;
+ try{localStorage.setItem(key,JSON.stringify(next));data=next;mapPage=farmHome();render()}catch{say('Could not save the new shed layout. Existing records are unchanged.');}
+}
 if(!storageLoadFailed)loadRegister2026();
 
 function registerSummary(){
